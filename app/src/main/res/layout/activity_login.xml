@@ -61,7 +61,17 @@
                 android:layout_height="wrap_content"
                 android:inputType="textPassword" />
         </com.google.android.material.textfield.TextInputLayout>
-
+        <TextView
+            android:id="@+id/tvForgotPassword"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginTop="8dp"
+            android:paddingVertical="4dp"
+            android:text="Forgot Password?"
+            android:textColor="#142F50"
+            android:textSize="13sp"
+            android:textStyle="bold" />
         <TextView
             android:id="@+id/tvSavedInfo"
             android:layout_width="match_parent"

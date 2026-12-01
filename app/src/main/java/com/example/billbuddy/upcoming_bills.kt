@@ -195,7 +195,7 @@ class UpcomingBillsActivity : AppCompatActivity() {
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val view = convertView ?: LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_bill_row, parent, false)
+                .inflate(R.layout.activity_item_bill_row, parent, false)
 
             val bill = getItem(position)
             val tvTitle = view.findViewById<TextView>(R.id.tvBillTitle)

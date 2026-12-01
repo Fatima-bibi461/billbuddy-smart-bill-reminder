@@ -119,22 +119,23 @@ class DashboardActivity : AppCompatActivity() {
             startActivity(Intent(this, UpcomingBillsActivity::class.java))
         }
 
+        val openAddBill = View.OnClickListener {
+            startActivity(Intent(this, AddBillActivity::class.java))
+        }
+
         findViewById<View>(R.id.tvReviewPending).setOnClickListener(openUpcoming)
         findViewById<View>(R.id.qaViewUpcoming).setOnClickListener(openUpcoming)
         findViewById<View>(R.id.tvViewAllUpcoming).setOnClickListener(openUpcoming)
         findViewById<View>(R.id.navUpcoming).setOnClickListener(openUpcoming)
 
-        findViewById<View>(R.id.qaAddBill).setOnClickListener {
-            Toast.makeText(this, "Add New Bill clicked", Toast.LENGTH_SHORT).show()
-        }
+        findViewById<View>(R.id.qaAddBill).setOnClickListener(openAddBill)
+        findViewById<View>(R.id.fabAddBill).setOnClickListener(openAddBill)
+
         findViewById<View>(R.id.qaScanBill).setOnClickListener {
             Toast.makeText(this, "Scan Bill clicked", Toast.LENGTH_SHORT).show()
         }
         findViewById<View>(R.id.tvViewDetails).setOnClickListener {
             Toast.makeText(this, "IESCO Electricity · Rs. 4,500", Toast.LENGTH_SHORT).show()
-        }
-        findViewById<View>(R.id.fabAddBill).setOnClickListener {
-            Toast.makeText(this, "Quick Add Bill clicked", Toast.LENGTH_SHORT).show()
         }
     }
 
