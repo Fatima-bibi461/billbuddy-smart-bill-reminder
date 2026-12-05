@@ -1,0 +1,5 @@
+<!-- res/drawable/bg_bar_active.xml -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/navy_primary" />
+    <corners android:topLeftRadius="8dp" android:topRightRadius="8dp" />
+</shape>

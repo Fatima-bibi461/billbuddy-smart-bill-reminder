@@ -6,11 +6,13 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -99,7 +101,7 @@ class DashboardActivity : AppCompatActivity() {
                 true
             }
             R.id.action_settings -> {
-                Toast.makeText(this, "Opening Settings", Toast.LENGTH_SHORT).show()
+                startActivity(Intent(this, ProfileSettingsActivity::class.java))
                 true
             }
             R.id.action_about -> {
@@ -135,14 +137,55 @@ class DashboardActivity : AppCompatActivity() {
             Toast.makeText(this, "Scan Bill clicked", Toast.LENGTH_SHORT).show()
         }
         findViewById<View>(R.id.tvViewDetails).setOnClickListener {
-            Toast.makeText(this, "IESCO Electricity · Rs. 4,500", Toast.LENGTH_SHORT).show()
+            val detailIntent = Intent(this, BillDetailsActivity::class.java).apply {
+                putExtra("bill_title", "IESCO Electricity")
+                putExtra("bill_category", "Electricity")
+                putExtra("bill_amount", "Rs. 4,500")
+                putExtra("bill_due_date", "Due Nov 22, 2026")
+                putExtra("bill_repeat_cycle", "Monthly")
+                putExtra("bill_notes", "Auto-reminder enabled 3 days before due date")
+            }
+            startActivity(detailIntent)
+        }
+
+        findViewById<View>(R.id.navDashboard).setOnClickListener {
+            // Already on Dashboard
+        }
+        findViewById<View>(R.id.navHistory).setOnClickListener {
+            startActivity(Intent(this, PaymentHistoryActivity::class.java))
+        }
+        findViewById<View>(R.id.navProfile).setOnClickListener {
+            startActivity(Intent(this, ProfileSettingsActivity::class.java))
         }
     }
 
     fun highlightBottomNav(isDashboard: Boolean) {
+        val activeColor = getColor(R.color.navy_primary)
+        val inactiveColor = getColor(R.color.navy_muted)
+
+        val ivDash = findViewById<ImageView>(R.id.ivNavDashboard)
         val tvDash = findViewById<TextView>(R.id.tvNavDashboard)
+        val ivUpc = findViewById<ImageView>(R.id.ivNavUpcoming)
         val tvUpc = findViewById<TextView>(R.id.tvNavUpcoming)
-        tvDash.setTextColor(getColor(if (isDashboard) R.color.navy_primary else R.color.navy_muted))
-        tvUpc.setTextColor(getColor(if (!isDashboard) R.color.navy_primary else R.color.navy_muted))
+        val ivHist = findViewById<ImageView>(R.id.ivNavHistory)
+        val tvHist = findViewById<TextView>(R.id.tvNavHistory)
+        val ivProf = findViewById<ImageView>(R.id.ivNavProfile)
+        val tvProf = findViewById<TextView>(R.id.tvNavProfile)
+
+        ivDash.setColorFilter(if (isDashboard) activeColor else inactiveColor)
+        tvDash.setTextColor(if (isDashboard) activeColor else inactiveColor)
+        tvDash.setTypeface(null, if (isDashboard) Typeface.BOLD else Typeface.NORMAL)
+
+        ivUpc.setColorFilter(if (!isDashboard) activeColor else inactiveColor)
+        tvUpc.setTextColor(if (!isDashboard) activeColor else inactiveColor)
+        tvUpc.setTypeface(null, if (!isDashboard) Typeface.BOLD else Typeface.NORMAL)
+
+        ivHist.setColorFilter(inactiveColor)
+        tvHist.setTextColor(inactiveColor)
+        tvHist.setTypeface(null, Typeface.NORMAL)
+
+        ivProf.setColorFilter(inactiveColor)
+        tvProf.setTextColor(inactiveColor)
+        tvProf.setTypeface(null, Typeface.NORMAL)
     }
 }

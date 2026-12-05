@@ -3,7 +3,9 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/main"
     android:layout_width="match_parent"
-    android:layout_height="76dp">
+    android:layout_height="88dp"
+    android:clipChildren="false"
+    android:clipToPadding="false">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -19,25 +21,28 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center"
             android:orientation="vertical">
 
             <ImageView
+                android:id="@+id/ivNavDashboard"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="Dashboard"
+                android:contentDescription="@string/nav_dashboard"
                 android:src="@drawable/ic_home_menu"
-                app:tint="@color/navy_primary" />
+                app:tint="@color/navy_muted" />
 
             <TextView
                 android:id="@+id/tvNavDashboard"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Dashboard"
-                android:textColor="@color/navy_primary"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+                android:text="@string/nav_dashboard"
+                android:textColor="@color/navy_muted"
+                android:textSize="10sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -45,13 +50,17 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center"
             android:orientation="vertical">
 
             <ImageView
+                android:id="@+id/ivNavUpcoming"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="Upcoming"
+                android:contentDescription="@string/nav_upcoming"
                 android:src="@android:drawable/ic_menu_agenda"
                 app:tint="@color/navy_muted" />
 
@@ -60,7 +69,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Upcoming"
+                android:text="@string/nav_upcoming"
                 android:textColor="@color/navy_muted"
                 android:textSize="10sp" />
         </LinearLayout>
@@ -76,13 +85,17 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center"
             android:orientation="vertical">
 
             <ImageView
+                android:id="@+id/ivNavHistory"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="History"
+                android:contentDescription="@string/nav_history"
                 android:src="@android:drawable/ic_menu_recent_history"
                 app:tint="@color/navy_muted" />
 
@@ -91,7 +104,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="History"
+                android:text="@string/nav_history"
                 android:textColor="@color/navy_muted"
                 android:textSize="10sp" />
         </LinearLayout>
@@ -101,13 +114,17 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center"
             android:orientation="vertical">
 
             <ImageView
+                android:id="@+id/ivNavProfile"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="Profile"
+                android:contentDescription="@string/nav_profile"
                 android:src="@android:drawable/ic_menu_myplaces"
                 app:tint="@color/navy_muted" />
 
@@ -116,7 +133,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Profile"
+                android:text="@string/nav_profile"
                 android:textColor="@color/navy_muted"
                 android:textSize="10sp" />
         </LinearLayout>
@@ -124,11 +141,20 @@
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/fabAddBill"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
         android:layout_gravity="top|center_horizontal"
-        android:contentDescription="Add Bill"
+        android:clickable="true"
+        android:contentDescription="@string/add_bill"
+        android:focusable="true"
         android:src="@android:drawable/ic_input_add"
+        android:translationZ="12dp"
         app:backgroundTint="@color/navy_primary"
-        app:tint="@color/white" />
+        app:borderWidth="0dp"
+        app:elevation="10dp"
+        app:fabCustomSize="56dp"
+        app:maxImageSize="22dp"
+        app:rippleColor="@color/tint_blue_soft"
+        app:tint="@color/white"
+        app:tintMode="src_in" />
 </FrameLayout>
