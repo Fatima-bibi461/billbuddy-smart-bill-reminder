@@ -3,7 +3,9 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_screen">
+    android:background="@color/bg_screen"
+    android:clipChildren="false"
+    android:clipToPadding="false">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -261,6 +263,7 @@
             android:divider="@android:color/transparent"
             android:dividerHeight="8dp"
             android:listSelector="@android:color/transparent"
+            android:descendantFocusability="blocksDescendants"
             android:scrollbars="none" />
     </LinearLayout>
 
@@ -268,6 +271,6 @@
         android:id="@+id/bottomNavBar"
         layout="@layout/activity_include_bottom_nav"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="88dp"
         android:layout_gravity="bottom" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

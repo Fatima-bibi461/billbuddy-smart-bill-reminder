@@ -7,7 +7,9 @@ import android.os.Bundle
 import android.text.InputType
 import android.widget.AutoCompleteTextView
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.ImageButton
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -70,6 +72,27 @@ class AddBillActivity : AppCompatActivity() {
 
         val btnSaveBill = findViewById<Button>(R.id.btnSaveBill)
         val btnCancelBill = findViewById<Button>(R.id.btnCancelBill)
+        val cbMarkPaid = findViewById<CheckBox>(R.id.cbMarkPaid)
+
+        val editingId = intent.getIntExtra("bill_id", -1)
+        val dbHandler = DatabaseHandler(this)
+        val existing = if (editingId != -1) dbHandler.getBill(editingId) else null
+
+        if (existing != null) {
+            findViewById<TextView>(R.id.tvAddBillTitle).text = getString(R.string.edit_bill)
+            findViewById<TextView>(R.id.tvAddBillSubtitle).text = "Update details or mark this bill as paid."
+            btnSaveBill.text = "Save Changes"
+            etProvider.setText(existing.provider)
+            actvCategory.setText(existing.category, false)
+            etAmount.setText(BillUtils.parseAmount(existing.amount).let { v ->
+                if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+            })
+            selectedDueIso = existing.dueDate
+            etDueDate.setText(BillUtils.displayDate(existing.dueDate))
+            actvRepeatCycle.setText(existing.repeatCycle, false)
+            etNotes.setText(existing.notes)
+            cbMarkPaid.isChecked = existing.status == "Paid"
+        }
 
         val categories = listOf("Electricity", "Gas", "Internet", "Water", "Phone", "Other")
         actvCategory.setAdapter(NoFilterAdapter(this, categories))
@@ -162,21 +185,35 @@ class AddBillActivity : AppCompatActivity() {
             // Stops a fast double tap from saving the same bill twice.
             btnSaveBill.isEnabled = false
 
-            val dbHandler = DatabaseHandler(this)
-            val rowId = dbHandler.addBill(
-                BillModelClass(
-                    id = 0,
-                    provider = provider,
-                    category = category,
-                    amount = BillUtils.formatAmount(amountValue),
-                    dueDate = selectedDueIso,
-                    repeatCycle = repeatCycle,
-                    notes = notes,
-                    status = "Unpaid"
-                )
+            val markPaid = cbMarkPaid.isChecked
+            val bill = BillModelClass(
+                id = existing?.id ?: 0,
+                provider = provider,
+                category = category,
+                amount = BillUtils.formatAmount(amountValue),
+                dueDate = selectedDueIso,
+                repeatCycle = repeatCycle,
+                notes = notes,
+                status = if (markPaid) "Paid" else "Unpaid",
+                paidDate = if (markPaid) {
+                    existing?.paidDate?.ifBlank { BillUtils.todayIso() } ?: BillUtils.todayIso()
+                } else {
+                    ""
+                }
             )
 
-            if (rowId > -1) {
+            val ok = if (existing != null) {
+                if (markPaid && existing.status != "Paid") {
+                    dbHandler.updateBill(bill.copy(status = "Unpaid", paidDate = ""))
+                    dbHandler.markPaidAndRoll(bill.copy(status = "Unpaid"), BillUtils.todayIso())
+                } else {
+                    dbHandler.updateBill(bill) > 0
+                }
+            } else {
+                dbHandler.addBill(bill) > -1
+            }
+
+            if (ok) {
                 Toast.makeText(this, "$provider bill saved", Toast.LENGTH_SHORT).show()
                 finish()
             } else {

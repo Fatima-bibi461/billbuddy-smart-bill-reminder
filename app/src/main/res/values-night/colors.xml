@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_navy">#0F294A</color>
+    <color name="navy_primary">#9EC0EA</color>
+    <color name="navy_dark">#D5E2F2</color>
+    <color name="navy_muted">#9AAFC4</color>
+    <color name="bg_screen">#0B1624</color>
+    <color name="surface_white">#132338</color>
+    <color name="border_subtle">#24364D</color>
+
+    <color name="tint_blue_soft">#1B2E48</color>
+    <color name="tint_red_soft">#3A1D1D</color>
+    <color name="tint_amber_soft">#3A2E16</color>
+    <color name="tint_green_soft">#163024</color>
+
+    <color name="status_red_text">#F08A8A</color>
+    <color name="status_amber_text">#E0B45A</color>
+    <color name="status_green_text">#6ED39A</color>
+
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

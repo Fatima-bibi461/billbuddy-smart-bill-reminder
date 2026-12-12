@@ -3,14 +3,12 @@ package com.example.billbuddy
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RatingBar
 import android.widget.TextView
@@ -18,7 +16,6 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import com.example.billbuddy.database.DatabaseHandler
 
 class ProfileSettingsActivity : AppCompatActivity() {
@@ -71,7 +68,6 @@ class ProfileSettingsActivity : AppCompatActivity() {
         val btnSystem = findViewById<TextView>(R.id.btnThemeSystem)
 
         fun selectThemePill(selected: String) {
-            prefs.edit().putString("theme_mode", selected).apply()
             val map = mapOf("Light" to btnLight, "Dark" to btnDark, "System" to btnSystem)
             map.forEach { (label, tv) ->
                 val active = label == selected
@@ -82,19 +78,19 @@ class ProfileSettingsActivity : AppCompatActivity() {
             }
         }
 
-        selectThemePill(prefs.getString("theme_mode", "Light") ?: "Light")
+        selectThemePill(ThemeHelper.current(this))
 
         btnLight.setOnClickListener {
+            ThemeHelper.saveAndApply(this, "Light")
             selectThemePill("Light")
-            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
         }
         btnDark.setOnClickListener {
+            ThemeHelper.saveAndApply(this, "Dark")
             selectThemePill("Dark")
-            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
         }
         btnSystem.setOnClickListener {
+            ThemeHelper.saveAndApply(this, "System")
             selectThemePill("System")
-            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         }
 
         val cbEnable = findViewById<CheckBox>(R.id.cbEnableReminders)
@@ -130,10 +126,24 @@ class ProfileSettingsActivity : AppCompatActivity() {
             showChangePasswordDialog(savedEmail, dbHandler)
         }
         findViewById<View>(R.id.rowAboutBillBuddy).setOnClickListener {
-            Toast.makeText(this, "BillBuddy v1.0 · Smart Utility Tracker", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.about_billbuddy))
+                .setMessage(
+                    "BillBuddy v1.0\n\n" +
+                        "A smart utility tracker that helps you add, scan, remind, and settle bills in one place."
+                )
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
         }
         findViewById<View>(R.id.rowPrivacyPolicy).setOnClickListener {
-            Toast.makeText(this, "All bill data is stored locally on device", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.privacy_policy))
+                .setMessage(
+                    "BillBuddy stores your account and bill data locally on this device.\n\n" +
+                        "Nothing is uploaded to a remote server. You can delete bills or log out at any time."
+                )
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
         }
         findViewById<View>(R.id.rowLogout).setOnClickListener {
             loginPrefs.edit().clear().apply()
@@ -159,48 +169,7 @@ class ProfileSettingsActivity : AppCompatActivity() {
             }
         }
 
-        val activeColor = getColor(R.color.navy_primary)
-        val inactiveColor = getColor(R.color.navy_muted)
-
-        findViewById<ImageView>(R.id.ivNavDashboard).setColorFilter(inactiveColor)
-        findViewById<TextView>(R.id.tvNavDashboard).apply {
-            setTextColor(inactiveColor)
-            setTypeface(null, Typeface.NORMAL)
-        }
-
-        findViewById<ImageView>(R.id.ivNavUpcoming).setColorFilter(inactiveColor)
-        findViewById<TextView>(R.id.tvNavUpcoming).apply {
-            setTextColor(inactiveColor)
-            setTypeface(null, Typeface.NORMAL)
-        }
-
-        findViewById<ImageView>(R.id.ivNavHistory).setColorFilter(inactiveColor)
-        findViewById<TextView>(R.id.tvNavHistory).apply {
-            setTextColor(inactiveColor)
-            setTypeface(null, Typeface.NORMAL)
-        }
-
-        findViewById<ImageView>(R.id.ivNavProfile).setColorFilter(activeColor)
-        findViewById<TextView>(R.id.tvNavProfile).apply {
-            setTextColor(activeColor)
-            setTypeface(null, Typeface.BOLD)
-        }
-
-        findViewById<View>(R.id.navDashboard).setOnClickListener {
-            Nav.go(this, DashboardActivity::class.java)
-        }
-        findViewById<View>(R.id.navUpcoming).setOnClickListener {
-            Nav.go(this, UpcomingBillsActivity::class.java)
-        }
-        findViewById<View>(R.id.navHistory).setOnClickListener {
-            Nav.go(this, PaymentHistoryActivity::class.java)
-        }
-        findViewById<View>(R.id.navProfile).setOnClickListener {
-            // Already on Profile & Settings
-        }
-        findViewById<View>(R.id.fabAddBill).setOnClickListener {
-            startActivity(Intent(this, AddBillActivity::class.java))
-        }
+        Nav.bindBottomNav(this, Nav.Tab.Profile)
     }
 
     private fun showChangePasswordDialog(email: String, db: DatabaseHandler) {

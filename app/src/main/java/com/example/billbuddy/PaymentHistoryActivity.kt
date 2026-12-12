@@ -1,11 +1,9 @@
 package com.example.billbuddy
 
 import android.content.Intent
-import android.graphics.Typeface
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -193,12 +191,40 @@ class PaymentHistoryActivity : AppCompatActivity() {
                 setBackgroundResource(R.drawable.bg_pill_green)
                 setTextColor(getColor(R.color.status_green_text))
             }
-            row.findViewById<View>(R.id.btnMoreActions).visibility = View.GONE
-
+            row.findViewById<View>(R.id.btnMoreActions).setOnClickListener { anchor ->
+                val popup = PopupMenu(this, anchor)
+                popup.menuInflater.inflate(R.menu.menu_bill_item_actions, popup.menu)
+                popup.menu.findItem(R.id.bill_action_mark_paid).isEnabled = false
+                popup.setOnMenuItemClickListener { item ->
+                    when (item.itemId) {
+                        R.id.bill_action_edit -> {
+                            startActivity(
+                                Intent(this, AddBillActivity::class.java).putExtra("bill_id", bill.id)
+                            )
+                            true
+                        }
+                        R.id.bill_action_share -> {
+                            ShareHelper.shareChooser(this, bill)
+                            true
+                        }
+                        R.id.bill_action_delete -> {
+                            db.deleteBill(bill.id)
+                            loadSummary()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                popup.show()
+            }
             row.setOnClickListener {
                 startActivity(
                     Intent(this, BillDetailsActivity::class.java).putExtra("bill_id", bill.id)
                 )
+            }
+            row.setOnLongClickListener {
+                it.showContextMenu()
+                true
             }
 
             row.layoutParams = LinearLayout.LayoutParams(
@@ -211,47 +237,6 @@ class PaymentHistoryActivity : AppCompatActivity() {
     }
 
     private fun setupBottomNav() {
-        val activeColor = getColor(R.color.navy_primary)
-        val inactiveColor = getColor(R.color.navy_muted)
-
-        findViewById<ImageView>(R.id.ivNavDashboard).setColorFilter(inactiveColor)
-        findViewById<TextView>(R.id.tvNavDashboard).apply {
-            setTextColor(inactiveColor)
-            setTypeface(null, Typeface.NORMAL)
-        }
-
-        findViewById<ImageView>(R.id.ivNavUpcoming).setColorFilter(inactiveColor)
-        findViewById<TextView>(R.id.tvNavUpcoming).apply {
-            setTextColor(inactiveColor)
-            setTypeface(null, Typeface.NORMAL)
-        }
-
-        findViewById<ImageView>(R.id.ivNavHistory).setColorFilter(activeColor)
-        findViewById<TextView>(R.id.tvNavHistory).apply {
-            setTextColor(activeColor)
-            setTypeface(null, Typeface.BOLD)
-        }
-
-        findViewById<ImageView>(R.id.ivNavProfile).setColorFilter(inactiveColor)
-        findViewById<TextView>(R.id.tvNavProfile).apply {
-            setTextColor(inactiveColor)
-            setTypeface(null, Typeface.NORMAL)
-        }
-
-        findViewById<View>(R.id.navDashboard).setOnClickListener {
-            Nav.go(this, DashboardActivity::class.java)
-        }
-        findViewById<View>(R.id.navUpcoming).setOnClickListener {
-            Nav.go(this, UpcomingBillsActivity::class.java)
-        }
-        findViewById<View>(R.id.navHistory).setOnClickListener {
-            // Already on Payment History
-        }
-        findViewById<View>(R.id.navProfile).setOnClickListener {
-            Nav.go(this, ProfileSettingsActivity::class.java)
-        }
-        findViewById<View>(R.id.fabAddBill).setOnClickListener {
-            startActivity(Intent(this, AddBillActivity::class.java))
-        }
+        Nav.bindBottomNav(this, Nav.Tab.History)
     }
 }

@@ -121,9 +121,7 @@ class DatabaseHandler(context: Context) :
             put(KEY_PAID_DATE, bill.paidDate)
             put(KEY_OWNER, currentUser())
         }
-        val success = db.insert(TABLE_BILLS, null, contentValues)
-        db.close()
-        return success
+        return db.insert(TABLE_BILLS, null, contentValues)
     }
 
     fun viewBills(): ArrayList<BillModelClass> {
@@ -137,7 +135,6 @@ class DatabaseHandler(context: Context) :
                 bills.add(cursorToBill(cursor))
             }
         }
-        db.close()
         return bills
     }
 
@@ -152,7 +149,6 @@ class DatabaseHandler(context: Context) :
                 bill = cursorToBill(cursor)
             }
         }
-        db.close()
         return bill
     }
 
@@ -162,16 +158,13 @@ class DatabaseHandler(context: Context) :
             put(KEY_STATUS, "Paid")
             put(KEY_PAID_DATE, paidDateIso)
         }
-        val rows = db.update(
+        return db.update(
             TABLE_BILLS,
             contentValues,
             "$KEY_ID = ? AND $KEY_OWNER = ?",
             arrayOf(id.toString(), currentUser())
         )
-        db.close()
-        return rows
     }
-
 
     fun markPaidAndRoll(bill: BillModelClass, paidDateIso: String): Boolean {
         val db = this.writableDatabase
@@ -179,48 +172,76 @@ class DatabaseHandler(context: Context) :
         try {
             val updated = db.update(
                 TABLE_BILLS,
-                ContentValues().apply { put(KEY_STATUS, "Paid"); put(KEY_PAID_DATE, paidDateIso) },
+                ContentValues().apply {
+                    put(KEY_STATUS, "Paid")
+                    put(KEY_PAID_DATE, paidDateIso)
+                },
                 "$KEY_ID = ? AND $KEY_OWNER = ?",
                 arrayOf(bill.id.toString(), currentUser())
             )
             if (updated == 0) return false
             BillUtils.nextDueIso(bill.dueDate, bill.repeatCycle)?.let { next ->
-                db.insert(TABLE_BILLS, null, ContentValues().apply {
-                    put(KEY_PROVIDER, bill.provider); put(KEY_CATEGORY, bill.category)
-                    put(KEY_AMOUNT, bill.amount); put(KEY_DUE_DATE, next)
-                    put(KEY_REPEAT_CYCLE, bill.repeatCycle); put(KEY_NOTES, bill.notes)
-                    put(KEY_STATUS, "Unpaid"); put(KEY_PAID_DATE, ""); put(KEY_OWNER, currentUser())
-                })
+                db.insert(
+                    TABLE_BILLS,
+                    null,
+                    ContentValues().apply {
+                        put(KEY_PROVIDER, bill.provider)
+                        put(KEY_CATEGORY, bill.category)
+                        put(KEY_AMOUNT, bill.amount)
+                        put(KEY_DUE_DATE, next)
+                        put(KEY_REPEAT_CYCLE, bill.repeatCycle)
+                        put(KEY_NOTES, bill.notes)
+                        put(KEY_STATUS, "Unpaid")
+                        put(KEY_PAID_DATE, "")
+                        put(KEY_OWNER, currentUser())
+                    }
+                )
             }
             db.setTransactionSuccessful()
             return true
         } finally {
-            db.endTransaction(); db.close()
+            db.endTransaction()
         }
+    }
+
+    fun updateBill(bill: BillModelClass): Int {
+        val db = this.writableDatabase
+        val contentValues = ContentValues().apply {
+            put(KEY_PROVIDER, bill.provider)
+            put(KEY_CATEGORY, bill.category)
+            put(KEY_AMOUNT, bill.amount)
+            put(KEY_DUE_DATE, bill.dueDate)
+            put(KEY_REPEAT_CYCLE, bill.repeatCycle)
+            put(KEY_NOTES, bill.notes)
+            put(KEY_STATUS, bill.status)
+            put(KEY_PAID_DATE, bill.paidDate)
+        }
+        return db.update(
+            TABLE_BILLS,
+            contentValues,
+            "$KEY_ID = ? AND $KEY_OWNER = ?",
+            arrayOf(bill.id.toString(), currentUser())
+        )
     }
 
     fun updateBillAmount(id: Int, newAmount: String): Int {
         val db = this.writableDatabase
         val contentValues = ContentValues().apply { put(KEY_AMOUNT, newAmount) }
-        val rows = db.update(
+        return db.update(
             TABLE_BILLS,
             contentValues,
             "$KEY_ID = ? AND $KEY_OWNER = ?",
             arrayOf(id.toString(), currentUser())
         )
-        db.close()
-        return rows
     }
 
     fun deleteBill(id: Int): Int {
         val db = this.writableDatabase
-        val rows = db.delete(
+        return db.delete(
             TABLE_BILLS,
             "$KEY_ID = ? AND $KEY_OWNER = ?",
             arrayOf(id.toString(), currentUser())
         )
-        db.close()
-        return rows
     }
 
     // ---------- Users ----------
@@ -240,9 +261,7 @@ class DatabaseHandler(context: Context) :
             put(KEY_USER_QUESTION, securityQuestion)
             put(KEY_USER_ANSWER, PasswordHasher.hash(normalizeAnswer(securityAnswer)))
         }
-        val result = db.insert(TABLE_USERS, null, contentValues)
-        db.close()
-        return result
+        return db.insert(TABLE_USERS, null, contentValues)
     }
 
     fun hasUsers(): Boolean {
@@ -251,7 +270,6 @@ class DatabaseHandler(context: Context) :
         db.rawQuery("SELECT COUNT(*) FROM $TABLE_USERS", null).use { cursor ->
             if (cursor.moveToFirst()) exists = cursor.getInt(0) > 0
         }
-        db.close()
         return exists
     }
 
@@ -266,7 +284,6 @@ class DatabaseHandler(context: Context) :
                 isValid = PasswordHasher.verify(password, cursor.getString(0) ?: "")
             }
         }
-        db.close()
         return isValid
     }
 
@@ -279,7 +296,6 @@ class DatabaseHandler(context: Context) :
         ).use { cursor ->
             if (cursor.moveToFirst()) name = cursor.getString(0)
         }
-        db.close()
         return name
     }
 
@@ -293,7 +309,6 @@ class DatabaseHandler(context: Context) :
         ).use { cursor ->
             if (cursor.moveToFirst()) question = cursor.getString(0)
         }
-        db.close()
         return question
     }
 
@@ -310,16 +325,13 @@ class DatabaseHandler(context: Context) :
                         PasswordHasher.verify(normalizeAnswer(answer), stored)
             }
         }
-        db.close()
         return ok
     }
 
     fun updateUserName(email: String, newName: String): Int {
         val db = this.writableDatabase
         val contentValues = ContentValues().apply { put(KEY_USER_NAME, newName) }
-        val rows = db.update(TABLE_USERS, contentValues, "$KEY_USER_EMAIL = ?", arrayOf(email))
-        db.close()
-        return rows
+        return db.update(TABLE_USERS, contentValues, "$KEY_USER_EMAIL = ?", arrayOf(email))
     }
 
     fun updateUserPassword(email: String, newPassword: String): Int {
@@ -327,8 +339,6 @@ class DatabaseHandler(context: Context) :
         val contentValues = ContentValues().apply {
             put(KEY_USER_PASSWORD, PasswordHasher.hash(newPassword))
         }
-        val rows = db.update(TABLE_USERS, contentValues, "$KEY_USER_EMAIL = ?", arrayOf(email))
-        db.close()
-        return rows
+        return db.update(TABLE_USERS, contentValues, "$KEY_USER_EMAIL = ?", arrayOf(email))
     }
 }

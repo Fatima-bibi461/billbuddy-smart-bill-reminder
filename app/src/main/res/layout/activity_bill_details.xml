@@ -50,6 +50,7 @@
                     android:id="@+id/tvDetailBillTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:longClickable="true"
                     android:text="@string/sample_bill_iesco"
                     android:textColor="@color/navy_primary"
                     android:textSize="16sp"

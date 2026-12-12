@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Core Brand & Surface Colors -->
+    <color name="brand_navy">#0F294A</color>
     <color name="navy_primary">#0F294A</color>
     <color name="navy_dark">#091B33</color>
     <color name="navy_muted">#5C6F87</color>

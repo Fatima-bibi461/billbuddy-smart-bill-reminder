@@ -2,15 +2,12 @@ package com.example.billbuddy
 
 import android.content.Intent
 import android.os.Bundle
-import android.text.InputType
 import android.widget.Button
-import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.net.toUri
 import com.example.billbuddy.database.BillModelClass
 import com.example.billbuddy.database.BillUtils
 import com.example.billbuddy.database.DatabaseHandler
@@ -52,22 +49,18 @@ class BillDetailsActivity : AppCompatActivity() {
         }
 
         render()
+        registerForContextMenu(findViewById(R.id.tvDetailBillTitle))
 
         findViewById<ImageButton>(R.id.btnBackDetail).setOnClickListener { finish() }
-        findViewById<ImageButton>(R.id.btnTopEdit).setOnClickListener { openEditAmountDialog() }
-        findViewById<Button>(R.id.btnDetailEdit).setOnClickListener { openEditAmountDialog() }
+        findViewById<ImageButton>(R.id.btnTopEdit).setOnClickListener { openEditor() }
+        findViewById<Button>(R.id.btnDetailEdit).setOnClickListener { openEditor() }
+        findViewById<ImageButton>(R.id.btnTopEdit).setOnLongClickListener { anchor ->
+            showBillPopup(anchor)
+            true
+        }
 
         findViewById<Button>(R.id.btnDetailMarkPaid).setOnClickListener {
-            val b = bill ?: return@setOnClickListener
-            if (b.status == "Paid") {
-                Toast.makeText(this, "Already marked as paid", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val today = BillUtils.todayIso()
-            db.markPaidAndRoll(b, today)
-            bill = b.copy(status = "Paid", paidDate = today)
-            render()
-            Toast.makeText(this, "${b.provider} · ${getString(R.string.status_paid)}", Toast.LENGTH_SHORT).show()
+            markPaid()
         }
 
         findViewById<Button>(R.id.btnDetailDelete).setOnClickListener {
@@ -85,29 +78,93 @@ class BillDetailsActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnDetailSms).setOnClickListener {
             val b = bill ?: return@setOnClickListener
-            val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
-                data = "smsto:".toUri()
-                putExtra("sms_body", "${b.provider} (${b.amount}) due on ${BillUtils.displayDate(b.dueDate)}")
-            }
-            if (smsIntent.resolveActivity(packageManager) != null) {
-                startActivity(smsIntent)
-            } else {
-                Toast.makeText(this, getString(R.string.send_sms_alert), Toast.LENGTH_SHORT).show()
-            }
+            ShareHelper.sendSms(this, b)
         }
 
         findViewById<Button>(R.id.btnDetailEmail).setOnClickListener {
             val b = bill ?: return@setOnClickListener
-            val emailIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "message/rfc822"
-                putExtra(Intent.EXTRA_SUBJECT, "BillBuddy Receipt: ${b.provider}")
-                putExtra(
-                    Intent.EXTRA_TEXT,
-                    "${b.provider} — ${b.amount} (Due: ${BillUtils.displayDate(b.dueDate)})"
-                )
-            }
-            startActivity(Intent.createChooser(emailIntent, getString(R.string.email_receipt)))
+            ShareHelper.sendEmail(this, b)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!::db.isInitialized) return
+        val billId = intent.getIntExtra("bill_id", -1)
+        if (billId != -1) {
+            bill = db.getBill(billId)
+            if (bill == null) {
+                finish()
+                return
+            }
+            render()
+        }
+    }
+
+    override fun onCreateContextMenu(
+        menu: android.view.ContextMenu,
+        v: android.view.View,
+        menuInfo: android.view.ContextMenu.ContextMenuInfo?
+    ) {
+        super.onCreateContextMenu(menu, v, menuInfo)
+        menu.setHeaderTitle(bill?.provider ?: "Bill")
+        menuInflater.inflate(R.menu.menu_bill_item_actions, menu)
+    }
+
+    override fun onContextItemSelected(item: android.view.MenuItem): Boolean {
+        return handleMenu(item.itemId) || super.onContextItemSelected(item)
+    }
+
+    private fun showBillPopup(anchor: android.view.View) {
+        val popup = android.widget.PopupMenu(this, anchor)
+        popup.menuInflater.inflate(R.menu.menu_bill_item_actions, popup.menu)
+        popup.setOnMenuItemClickListener { handleMenu(it.itemId) }
+        popup.show()
+    }
+
+    private fun handleMenu(actionId: Int): Boolean {
+        val b = bill ?: return false
+        return when (actionId) {
+            R.id.bill_action_edit -> {
+                openEditor()
+                true
+            }
+            R.id.bill_action_mark_paid -> {
+                markPaid()
+                true
+            }
+            R.id.bill_action_share -> {
+                ShareHelper.shareChooser(this, b)
+                true
+            }
+            R.id.bill_action_delete -> {
+                findViewById<Button>(R.id.btnDetailDelete).performClick()
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun openEditor() {
+        val b = bill ?: return
+        startActivity(Intent(this, AddBillActivity::class.java).putExtra("bill_id", b.id))
+    }
+
+    private fun markPaid() {
+        val b = bill ?: return
+        if (b.status == "Paid") {
+            Toast.makeText(this, "Already marked as paid", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val today = BillUtils.todayIso()
+        val ok = db.markPaidAndRoll(b, today)
+        if (!ok) {
+            Toast.makeText(this, "Could not update this bill", Toast.LENGTH_SHORT).show()
+            return
+        }
+        bill = db.getBill(b.id) ?: b.copy(status = "Paid", paidDate = today)
+        render()
+        Toast.makeText(this, "${b.provider} · ${getString(R.string.status_paid)}", Toast.LENGTH_SHORT).show()
     }
 
     private fun render() {
@@ -148,28 +205,4 @@ class BillDetailsActivity : AppCompatActivity() {
         }
     }
 
-    private fun openEditAmountDialog() {
-        val b = bill ?: return
-        val current = BillUtils.parseAmount(b.amount)
-        val input = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setText(if (current % 1.0 == 0.0) current.toLong().toString() else current.toString())
-        }
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.edit_bill))
-            .setView(input)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val value = input.text?.toString()?.replace(",", "")?.trim()?.toDoubleOrNull()
-                if (value == null || value <= 0.0) {
-                    Toast.makeText(this, "Enter a valid amount", Toast.LENGTH_SHORT).show()
-                } else {
-                    val formatted = BillUtils.formatAmount(value)
-                    db.updateBillAmount(b.id, formatted)
-                    bill = b.copy(amount = formatted)
-                    render()
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
 }

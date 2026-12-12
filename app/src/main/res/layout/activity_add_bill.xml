@@ -363,6 +363,15 @@
                 android:inputType="textMultiLine" />
         </com.google.android.material.textfield.TextInputLayout>
 
+        <CheckBox
+            android:id="@+id/cbMarkPaid"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Mark this bill as paid"
+            android:textColor="#142F50"
+            android:textSize="13sp" />
+
         <!-- Save Bill + Cancel Buttons -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSaveBill"

@@ -402,7 +402,7 @@
         android:id="@+id/bottomNavInclude"
         layout="@layout/activity_include_bottom_nav"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="88dp"
         android:layout_gravity="bottom" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

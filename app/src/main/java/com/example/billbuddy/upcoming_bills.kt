@@ -75,15 +75,17 @@ class UpcomingBillsActivity : AppCompatActivity() {
     private fun loadBills() {
         allBills.clear()
         allBills.addAll(
-            BillUtils.dueSorted(db.viewBills()).map {
-                BillItem(
-                    id = it.id,
-                    title = it.provider,
-                    categoryAndDate = "${it.category} · ${BillUtils.displayDate(it.dueDate)}",
-                    amount = it.amount,
-                    status = BillUtils.statusFor(it)
-                )
-            }
+            BillUtils.dueSorted(db.viewBills())
+                .filter { it.status != "Paid" }
+                .map {
+                    BillItem(
+                        id = it.id,
+                        title = it.provider,
+                        categoryAndDate = "${it.category} · ${BillUtils.displayDate(it.dueDate)}",
+                        amount = it.amount,
+                        status = BillUtils.statusFor(it)
+                    )
+                }
         )
         applyFilter(activeFilter)
     }
@@ -164,7 +166,7 @@ class UpcomingBillsActivity : AppCompatActivity() {
         return when (actionId) {
             R.id.bill_action_edit -> {
                 startActivity(
-                    Intent(this, BillDetailsActivity::class.java).putExtra("bill_id", bill.id)
+                    Intent(this, AddBillActivity::class.java).putExtra("bill_id", bill.id)
                 )
                 true
             }
@@ -172,18 +174,19 @@ class UpcomingBillsActivity : AppCompatActivity() {
                 if (bill.status == "Paid") {
                     Toast.makeText(this, "${bill.title} is already paid", Toast.LENGTH_SHORT).show()
                 } else {
-                    db.getBill(bill.id)?.let { db.markPaidAndRoll(it, BillUtils.todayIso()) }
+                    val model = db.getBill(bill.id)
+                    val ok = model != null && db.markPaidAndRoll(model, BillUtils.todayIso())
                     loadBills()
-                    Toast.makeText(this, "${bill.title} marked as Paid", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this,
+                        if (ok) "${bill.title} marked as Paid" else "Could not update ${bill.title}",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
                 true
             }
             R.id.bill_action_share -> {
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "Bill: ${bill.title} (${bill.amount}) - ${bill.categoryAndDate}")
-                }
-                startActivity(Intent.createChooser(shareIntent, "Share Bill"))
+                db.getBill(bill.id)?.let { ShareHelper.shareChooser(this, it) }
                 true
             }
             R.id.bill_action_delete -> {
@@ -197,21 +200,7 @@ class UpcomingBillsActivity : AppCompatActivity() {
     }
 
     private fun setupBottomNav() {
-        findViewById<TextView>(R.id.tvNavDashboard).setTextColor(getColor(R.color.navy_muted))
-        findViewById<TextView>(R.id.tvNavUpcoming).setTextColor(getColor(R.color.navy_primary))
-
-        findViewById<View>(R.id.navDashboard).setOnClickListener {
-            Nav.go(this, DashboardActivity::class.java)
-        }
-        findViewById<View>(R.id.navHistory).setOnClickListener {
-            Nav.go(this, PaymentHistoryActivity::class.java)
-        }
-        findViewById<View>(R.id.navProfile).setOnClickListener {
-            Nav.go(this, ProfileSettingsActivity::class.java)
-        }
-        findViewById<View>(R.id.fabAddBill).setOnClickListener {
-            startActivity(Intent(this, AddBillActivity::class.java))
-        }
+        Nav.bindBottomNav(this, Nav.Tab.Upcoming)
     }
 
     private inner class BillAdapter : BaseAdapter() {
@@ -257,6 +246,7 @@ class UpcomingBillsActivity : AppCompatActivity() {
             btnMore.setOnClickListener { anchor ->
                 showBillPopupMenu(anchor, bill)
             }
+            btnMore.isLongClickable = false
 
             return view
         }

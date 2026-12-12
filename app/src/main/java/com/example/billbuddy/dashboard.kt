@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -16,7 +15,6 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -94,7 +92,8 @@ class DashboardActivity : AppCompatActivity() {
         createDueBillNotificationChannel()
         setupClicks()
         setupAvatarMenu()
-        highlightBottomNav(isDashboard = true)
+        setupGreetingMenus()
+        Nav.bindBottomNav(this, Nav.Tab.Dashboard)
     }
 
     override fun onResume() {
@@ -192,13 +191,15 @@ class DashboardActivity : AppCompatActivity() {
             tvStatus.text = status
             styleStatus(tvStatus, status)
 
-            // The three-dot menu belongs on the full list, not on this preview.
-            row.findViewById<ImageButton>(R.id.btnMoreActions).visibility = View.GONE
-
+            row.findViewById<ImageButton>(R.id.btnMoreActions).setOnClickListener { anchor ->
+                showBillPopupMenu(anchor, bill)
+            }
             row.setOnClickListener {
-                startActivity(
-                    Intent(this, BillDetailsActivity::class.java).putExtra("bill_id", bill.id)
-                )
+                openBill(bill.id)
+            }
+            row.setOnLongClickListener { anchor ->
+                showBillPopupMenu(anchor, bill)
+                true
             }
 
             row.layoutParams = LinearLayout.LayoutParams(
@@ -233,17 +234,113 @@ class DashboardActivity : AppCompatActivity() {
 
     private fun setupAvatarMenu() {
         tvAvatar.setOnClickListener { anchor ->
-            val popup = PopupMenu(this, anchor)
-            popup.menu.add(0, 1, 0, "Profile & Settings")
-            popup.menu.add(0, 2, 1, "Log out")
-            popup.setOnMenuItemClickListener { item ->
-                when (item.itemId) {
-                    1 -> startActivity(Intent(this, ProfileSettingsActivity::class.java))
-                    2 -> confirmLogout()
+            showHeaderPopup(anchor)
+        }
+    }
+
+    private fun setupGreetingMenus() {
+        registerForContextMenu(tvGreeting)
+        findViewById<View>(R.id.btnThemeToggle).setOnClickListener {
+            val mode = ThemeHelper.toggleLightDark(this)
+            Toast.makeText(this, "$mode theme", Toast.LENGTH_SHORT).show()
+        }
+        tvGreeting.setOnClickListener { showHeaderPopup(it) }
+        tvGreeting.setOnLongClickListener { it.showContextMenu() }
+    }
+
+    private fun showHeaderPopup(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        popup.menuInflater.inflate(R.menu.menu_dashboard_options, popup.menu)
+        popup.setOnMenuItemClickListener { onOptionsItemSelected(it) }
+        popup.show()
+    }
+
+    private fun showBillPopupMenu(anchor: View, bill: BillModelClass) {
+        val popup = PopupMenu(this, anchor)
+        popup.menuInflater.inflate(R.menu.menu_bill_item_actions, popup.menu)
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                R.id.bill_action_edit -> {
+                    startActivity(
+                        Intent(this, AddBillActivity::class.java).putExtra("bill_id", bill.id)
+                    )
+                    true
                 }
+                R.id.bill_action_mark_paid -> {
+                    markBillPaid(bill.id)
+                    true
+                }
+                R.id.bill_action_share -> {
+                    ShareHelper.shareChooser(this, bill)
+                    true
+                }
+                R.id.bill_action_delete -> {
+                    db.deleteBill(bill.id)
+                    refreshDashboard()
+                    Toast.makeText(this, "${bill.provider} deleted", Toast.LENGTH_SHORT).show()
+                    true
+                }
+                else -> false
+            }
+        }
+        popup.show()
+    }
+
+    private fun markBillPaid(billId: Int) {
+        val bill = db.getBill(billId) ?: return
+        if (bill.status == "Paid") {
+            Toast.makeText(this, "Already marked as paid", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val ok = db.markPaidAndRoll(bill, BillUtils.todayIso())
+        Toast.makeText(
+            this,
+            if (ok) "${bill.provider} marked as paid" else "Could not update bill",
+            Toast.LENGTH_SHORT
+        ).show()
+        refreshDashboard()
+    }
+
+    private fun openBill(billId: Int) {
+        startActivity(Intent(this, BillDetailsActivity::class.java).putExtra("bill_id", billId))
+    }
+
+    override fun onCreateContextMenu(
+        menu: android.view.ContextMenu,
+        v: View,
+        menuInfo: android.view.ContextMenu.ContextMenuInfo?
+    ) {
+        super.onCreateContextMenu(menu, v, menuInfo)
+        if (v.id == R.id.tvGreeting) {
+            menu.setHeaderTitle(tvGreeting.text)
+            menuInflater.inflate(R.menu.menu_greeting_context, menu)
+        }
+    }
+
+    override fun onContextItemSelected(item: MenuItem): Boolean {
+        return when (item.itemId) {
+            R.id.greeting_profile -> {
+                startActivity(Intent(this, ProfileSettingsActivity::class.java))
                 true
             }
-            popup.show()
+            R.id.greeting_refresh -> {
+                refreshDashboard()
+                Toast.makeText(this, "Dashboard refreshed", Toast.LENGTH_SHORT).show()
+                true
+            }
+            R.id.greeting_about -> {
+                AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.about_billbuddy))
+                    .setMessage("BillBuddy v1.0\nSmart utility bill tracker.")
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+                true
+            }
+            R.id.greeting_logout -> {
+                confirmLogout()
+                true
+            }
+            else -> super.onContextItemSelected(item)
         }
     }
 
@@ -361,7 +458,11 @@ class DashboardActivity : AppCompatActivity() {
                 true
             }
             R.id.action_about -> {
-                Toast.makeText(this, "BillBuddy v1.0 · Smart Utility Tracker", Toast.LENGTH_SHORT).show()
+                AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.about_billbuddy))
+                    .setMessage("BillBuddy v1.0\nSmart utility bill tracker.")
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
                 true
             }
             else -> super.onOptionsItemSelected(item)
@@ -397,50 +498,8 @@ class DashboardActivity : AppCompatActivity() {
             if (bill == null) {
                 Toast.makeText(this, "No pending bills yet. Add one first.", Toast.LENGTH_SHORT).show()
             } else {
-                startActivity(
-                    Intent(this, BillDetailsActivity::class.java).putExtra("bill_id", bill.id)
-                )
+                openBill(bill.id)
             }
         }
-
-        findViewById<View>(R.id.navDashboard).setOnClickListener {
-            // Already on Dashboard
-        }
-        findViewById<View>(R.id.navHistory).setOnClickListener {
-            startActivity(Intent(this, PaymentHistoryActivity::class.java))
-        }
-        findViewById<View>(R.id.navProfile).setOnClickListener {
-            startActivity(Intent(this, ProfileSettingsActivity::class.java))
-        }
-    }
-
-    fun highlightBottomNav(isDashboard: Boolean) {
-        val activeColor = getColor(R.color.navy_primary)
-        val inactiveColor = getColor(R.color.navy_muted)
-
-        val ivDash = findViewById<ImageView>(R.id.ivNavDashboard)
-        val tvDash = findViewById<TextView>(R.id.tvNavDashboard)
-        val ivUpc = findViewById<ImageView>(R.id.ivNavUpcoming)
-        val tvUpc = findViewById<TextView>(R.id.tvNavUpcoming)
-        val ivHist = findViewById<ImageView>(R.id.ivNavHistory)
-        val tvHist = findViewById<TextView>(R.id.tvNavHistory)
-        val ivProf = findViewById<ImageView>(R.id.ivNavProfile)
-        val tvProf = findViewById<TextView>(R.id.tvNavProfile)
-
-        ivDash.setColorFilter(if (isDashboard) activeColor else inactiveColor)
-        tvDash.setTextColor(if (isDashboard) activeColor else inactiveColor)
-        tvDash.setTypeface(null, if (isDashboard) Typeface.BOLD else Typeface.NORMAL)
-
-        ivUpc.setColorFilter(if (!isDashboard) activeColor else inactiveColor)
-        tvUpc.setTextColor(if (!isDashboard) activeColor else inactiveColor)
-        tvUpc.setTypeface(null, if (!isDashboard) Typeface.BOLD else Typeface.NORMAL)
-
-        ivHist.setColorFilter(inactiveColor)
-        tvHist.setTextColor(inactiveColor)
-        tvHist.setTypeface(null, Typeface.NORMAL)
-
-        ivProf.setColorFilter(inactiveColor)
-        tvProf.setTextColor(inactiveColor)
-        tvProf.setTypeface(null, Typeface.NORMAL)
     }
 }
