@@ -15,6 +15,8 @@ import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.example.billbuddy.database.BillUtils
+import com.example.billbuddy.database.DatabaseHandler
 
 data class BillItem(
     val id: Int,
@@ -26,6 +28,7 @@ data class BillItem(
 
 class UpcomingBillsActivity : AppCompatActivity() {
 
+    private lateinit var db: DatabaseHandler
     private lateinit var listView: ListView
     private lateinit var adapter: BillAdapter
     private val allBills = mutableListOf<BillItem>()
@@ -45,30 +48,44 @@ class UpcomingBillsActivity : AppCompatActivity() {
         tvCountOverdue = findViewById(R.id.tvCountOverdue)
         listView = findViewById(R.id.listViewBills)
 
-        seedSampleBills()
+        db = DatabaseHandler(this)
         adapter = BillAdapter()
         listView.adapter = adapter
+
+        // Tap a row to open its details
+        listView.setOnItemClickListener { _, _, position, _ ->
+            val bill = displayedBills.getOrNull(position) ?: return@setOnItemClickListener
+            startActivity(
+                Intent(this, BillDetailsActivity::class.java).putExtra("bill_id", bill.id)
+            )
+        }
 
         // Attach long-press Context Menu to ListView items
         registerForContextMenu(listView)
 
         setupFilters()
         setupBottomNav()
-        applyFilter("All")
     }
 
-    private fun seedSampleBills() {
+    override fun onResume() {
+        super.onResume()
+        loadBills()
+    }
+
+    private fun loadBills() {
         allBills.clear()
         allBills.addAll(
-            listOf(
-                BillItem(1, "IESCO", "Electricity · Nov 22, 2026", "Rs. 4,500", "Due Soon"),
-                BillItem(2, "SNGPL", "Gas · Nov 18, 2026", "Rs. 2,200", "Overdue"),
-                BillItem(3, "Internet Provider", "Internet · Nov 28, 2026", "Rs. 3,000", "Upcoming"),
-                BillItem(4, "Water Bill", "Water · Nov 15, 2026", "Rs. 850", "Overdue"),
-                BillItem(5, "Postpaid Bill", "Mobile · Nov 24, 2026", "Rs. 1,200", "Due Soon"),
-                BillItem(6, "Monthly Rent", "Rent · Nov 05, 2026", "Rs. 15,000", "Paid")
-            )
+            BillUtils.dueSorted(db.viewBills()).map {
+                BillItem(
+                    id = it.id,
+                    title = it.provider,
+                    categoryAndDate = "${it.category} · ${BillUtils.displayDate(it.dueDate)}",
+                    amount = it.amount,
+                    status = BillUtils.statusFor(it)
+                )
+            }
         )
+        applyFilter(activeFilter)
     }
 
     private fun setupFilters() {
@@ -108,10 +125,8 @@ class UpcomingBillsActivity : AppCompatActivity() {
 
     private fun updateCounters() {
         tvCountTotal.text = allBills.size.toString()
-        val pendingCount = allBills.count { it.status != "Paid" }
-        val overdueCount = allBills.count { it.status == "Overdue" }
-        tvCountPending.text = pendingCount.toString()
-        tvCountOverdue.text = overdueCount.toString()
+        tvCountPending.text = allBills.count { it.status != "Paid" }.toString()
+        tvCountOverdue.text = allBills.count { it.status == "Overdue" }.toString()
     }
 
     // Long-press Context Menu
@@ -148,13 +163,19 @@ class UpcomingBillsActivity : AppCompatActivity() {
     private fun handleBillMenuAction(bill: BillItem, actionId: Int): Boolean {
         return when (actionId) {
             R.id.bill_action_edit -> {
-                Toast.makeText(this, "Edit ${bill.title}", Toast.LENGTH_SHORT).show()
+                startActivity(
+                    Intent(this, BillDetailsActivity::class.java).putExtra("bill_id", bill.id)
+                )
                 true
             }
             R.id.bill_action_mark_paid -> {
-                bill.status = "Paid"
-                applyFilter(activeFilter)
-                Toast.makeText(this, "${bill.title} marked as Paid", Toast.LENGTH_SHORT).show()
+                if (bill.status == "Paid") {
+                    Toast.makeText(this, "${bill.title} is already paid", Toast.LENGTH_SHORT).show()
+                } else {
+                    db.getBill(bill.id)?.let { db.markPaidAndRoll(it, BillUtils.todayIso()) }
+                    loadBills()
+                    Toast.makeText(this, "${bill.title} marked as Paid", Toast.LENGTH_SHORT).show()
+                }
                 true
             }
             R.id.bill_action_share -> {
@@ -166,8 +187,8 @@ class UpcomingBillsActivity : AppCompatActivity() {
                 true
             }
             R.id.bill_action_delete -> {
-                allBills.remove(bill)
-                applyFilter(activeFilter)
+                db.deleteBill(bill.id)
+                loadBills()
                 Toast.makeText(this, "${bill.title} deleted", Toast.LENGTH_SHORT).show()
                 true
             }
@@ -180,11 +201,16 @@ class UpcomingBillsActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvNavUpcoming).setTextColor(getColor(R.color.navy_primary))
 
         findViewById<View>(R.id.navDashboard).setOnClickListener {
-            startActivity(Intent(this, DashboardActivity::class.java))
-            finish()
+            Nav.go(this, DashboardActivity::class.java)
+        }
+        findViewById<View>(R.id.navHistory).setOnClickListener {
+            Nav.go(this, PaymentHistoryActivity::class.java)
+        }
+        findViewById<View>(R.id.navProfile).setOnClickListener {
+            Nav.go(this, ProfileSettingsActivity::class.java)
         }
         findViewById<View>(R.id.fabAddBill).setOnClickListener {
-            Toast.makeText(this, "Add Bill clicked", Toast.LENGTH_SHORT).show()
+            startActivity(Intent(this, AddBillActivity::class.java))
         }
     }
 

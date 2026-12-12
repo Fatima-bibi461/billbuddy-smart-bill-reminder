@@ -61,6 +61,7 @@
                 android:layout_height="wrap_content"
                 android:inputType="textPassword" />
         </com.google.android.material.textfield.TextInputLayout>
+
         <TextView
             android:id="@+id/tvForgotPassword"
             android:layout_width="wrap_content"
@@ -72,6 +73,7 @@
             android:textColor="#142F50"
             android:textSize="13sp"
             android:textStyle="bold" />
+
         <TextView
             android:id="@+id/tvSavedInfo"
             android:layout_width="match_parent"
@@ -120,6 +122,18 @@
                 android:text="Clear"
                 android:textColor="#B91C1C" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvGoToSignUp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="20dp"
+            android:padding="8dp"
+            android:text="New here? Create an account"
+            android:textColor="#142F50"
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
     </LinearLayout>
 </ScrollView>

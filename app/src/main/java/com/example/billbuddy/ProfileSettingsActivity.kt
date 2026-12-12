@@ -1,23 +1,33 @@
 package com.example.billbuddy
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
+import android.text.InputType
 import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.RatingBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import com.example.billbuddy.database.DatabaseHandler
 
 class ProfileSettingsActivity : AppCompatActivity() {
 
     private val prefsName = "BillBuddyProfilePrefs"
+
+    // Android 13+ needs the person's OK before reminders can show.
+    private val askNotificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,16 +35,14 @@ class ProfileSettingsActivity : AppCompatActivity() {
 
         val prefs = getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         val loginPrefs = getSharedPreferences("BillBuddyLoginPrefs", Context.MODE_PRIVATE)
+        val dbHandler = DatabaseHandler(this)
 
         val tvProfileName = findViewById<TextView>(R.id.tvProfileName)
         val tvProfileEmail = findViewById<TextView>(R.id.tvProfileEmail)
         val tvAvatarInitial = findViewById<TextView>(R.id.tvAvatarInitial)
 
-        val savedName = prefs.getString("profile_name", "Fatima Noor") ?: "Fatima Noor"
-        val savedEmail = prefs.getString(
-            "profile_email",
-            loginPrefs.getString("email", "fatima.noor@billbuddy.pk")
-        ) ?: "fatima.noor@billbuddy.pk"
+        val savedEmail = loginPrefs.getString("session_email", "").orEmpty()
+        val savedName = loginPrefs.getString("user_name", "User").orEmpty()
 
         tvProfileName.text = savedName
         tvProfileEmail.text = savedEmail
@@ -46,8 +54,10 @@ class ProfileSettingsActivity : AppCompatActivity() {
                 .setTitle("Edit Display Name")
                 .setView(input)
                 .setPositiveButton("Save") { _, _ ->
-                    val newName = input.text?.toString()?.trim().orEmpty().ifEmpty { "Fatima Noor" }
-                    prefs.edit().putString("profile_name", newName).apply()
+                    val newName = input.text?.toString()?.trim().orEmpty()
+                        .ifEmpty { tvProfileName.text.toString() }
+                    dbHandler.updateUserName(savedEmail, newName)
+                    loginPrefs.edit().putString("user_name", newName).apply()
                     tvProfileName.text = newName
                     tvAvatarInitial.text = newName.take(2).uppercase()
                     Toast.makeText(this, "Profile updated", Toast.LENGTH_SHORT).show()
@@ -97,6 +107,9 @@ class ProfileSettingsActivity : AppCompatActivity() {
 
         cbEnable.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("rem_enable", checked).apply()
+            if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                askNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
             Toast.makeText(
                 this,
                 "Bill reminders ${if (checked) "enabled" else "disabled"}",
@@ -114,7 +127,7 @@ class ProfileSettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Signed in as $savedEmail", Toast.LENGTH_SHORT).show()
         }
         findViewById<View>(R.id.rowChangePassword).setOnClickListener {
-            Toast.makeText(this, "Change Password clicked", Toast.LENGTH_SHORT).show()
+            showChangePasswordDialog(savedEmail, dbHandler)
         }
         findViewById<View>(R.id.rowAboutBillBuddy).setOnClickListener {
             Toast.makeText(this, "BillBuddy v1.0 · Smart Utility Tracker", Toast.LENGTH_SHORT).show()
@@ -174,16 +187,13 @@ class ProfileSettingsActivity : AppCompatActivity() {
         }
 
         findViewById<View>(R.id.navDashboard).setOnClickListener {
-            startActivity(Intent(this, DashboardActivity::class.java))
-            finish()
+            Nav.go(this, DashboardActivity::class.java)
         }
         findViewById<View>(R.id.navUpcoming).setOnClickListener {
-            startActivity(Intent(this, UpcomingBillsActivity::class.java))
-            finish()
+            Nav.go(this, UpcomingBillsActivity::class.java)
         }
         findViewById<View>(R.id.navHistory).setOnClickListener {
-            startActivity(Intent(this, PaymentHistoryActivity::class.java))
-            finish()
+            Nav.go(this, PaymentHistoryActivity::class.java)
         }
         findViewById<View>(R.id.navProfile).setOnClickListener {
             // Already on Profile & Settings
@@ -191,5 +201,53 @@ class ProfileSettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.fabAddBill).setOnClickListener {
             startActivity(Intent(this, AddBillActivity::class.java))
         }
+    }
+
+    private fun showChangePasswordDialog(email: String, db: DatabaseHandler) {
+        fun passwordField(label: String) = EditText(this).apply {
+            hint = label
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+
+        val etOld = passwordField("Current password")
+        val etNew = passwordField("New password (min 8 chars)")
+        val etConfirm = passwordField("Confirm new password")
+
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(etOld)
+            addView(etNew)
+            addView(etConfirm)
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Change Password")
+            .setView(box)
+            .setPositiveButton("Update", null)   // set below so a mistake keeps the dialog open
+            .setNegativeButton("Cancel", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val oldPw = etOld.text.toString()
+                val newPw = etNew.text.toString()
+                val confirmPw = etConfirm.text.toString()
+
+                when {
+                    !db.checkUserCredentials(email, oldPw) -> etOld.error = "Current password is wrong"
+                    newPw.length < 8 -> etNew.error = "At least 8 characters"
+                    newPw == oldPw -> etNew.error = "Choose a different password"
+                    newPw != confirmPw -> etConfirm.error = "Passwords do not match"
+                    else -> {
+                        db.updateUserPassword(email, newPw)
+                        Toast.makeText(this, "Password updated", Toast.LENGTH_SHORT).show()
+                        dialog.dismiss()
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 }

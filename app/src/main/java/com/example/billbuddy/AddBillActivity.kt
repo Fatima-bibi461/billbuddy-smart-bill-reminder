@@ -1,23 +1,56 @@
 package com.example.billbuddy
 
-import android.content.Context
+import android.app.DatePickerDialog
+import android.content.ActivityNotFoundException
+import android.net.Uri
 import android.os.Bundle
-import android.widget.ArrayAdapter
+import android.text.InputType
 import android.widget.AutoCompleteTextView
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import com.example.billbuddy.database.BillModelClass
+import com.example.billbuddy.database.BillUtils
+import com.example.billbuddy.database.DatabaseHandler
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
-import org.json.JSONArray
-import org.json.JSONObject
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.io.File
+import java.io.IOException
+import java.util.Calendar
 
 class AddBillActivity : AppCompatActivity() {
+
+    // Kept as yyyy-MM-dd so bills can be sorted and compared by date.
+    private var selectedDueIso = ""
+
+    // Where the camera app writes the bill photo.
+    private var photoUri: Uri? = null
+
+    private val takePhoto =
+        registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+            if (saved) photoUri?.let { runOcr(it) }
+        }
+
+    private val pickPhoto =
+        registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            uri?.let { runOcr(it) }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_add_bill)
+
+        // Restore what the screen rotation would otherwise wipe.
+        selectedDueIso = savedInstanceState?.getString("due_iso").orEmpty()
+        photoUri = savedInstanceState?.getString("photo_uri")?.let { Uri.parse(it) }
 
         val btnBack = findViewById<ImageButton>(R.id.btnBack)
         val btnScanBill = findViewById<Button>(R.id.btnScanBill)
@@ -39,24 +72,54 @@ class AddBillActivity : AppCompatActivity() {
         val btnCancelBill = findViewById<Button>(R.id.btnCancelBill)
 
         val categories = listOf("Electricity", "Gas", "Internet", "Water", "Phone", "Other")
-        actvCategory.setAdapter(
-            ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, categories)
-        )
+        actvCategory.setAdapter(NoFilterAdapter(this, categories))
 
         val repeatCycles = listOf("One-time", "Weekly", "Monthly", "Quarterly", "Yearly")
-        actvRepeatCycle.setAdapter(
-            ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, repeatCycles)
-        )
+        actvRepeatCycle.setAdapter(NoFilterAdapter(this, repeatCycles))
 
-        btnBack.setOnClickListener { finish() }
+        fun openDatePicker() {
+            val cal = Calendar.getInstance()
+            BillUtils.parseDate(selectedDueIso)?.let { cal.time = it }
+            DatePickerDialog(
+                this,
+                { _, year, month, day ->
+                    val chosen = Calendar.getInstance().apply { set(year, month, day, 0, 0, 0) }
+                    selectedDueIso = BillUtils.toIso(chosen.time)
+                    etDueDate.setText(BillUtils.displayDate(selectedDueIso))
+                    tilDueDate.error = null
+                },
+                cal.get(Calendar.YEAR),
+                cal.get(Calendar.MONTH),
+                cal.get(Calendar.DAY_OF_MONTH)
+            ).show()
+        }
+
+        etDueDate.hint = "Pick a date"
+        etDueDate.inputType = InputType.TYPE_NULL
+        etDueDate.isFocusable = false
+        etDueDate.setOnClickListener { openDatePicker() }
+        tilDueDate.setEndIconOnClickListener { openDatePicker() }
+        btnScanBill.setOnClickListener { showScanOptions() }
+
+// Dashboard ke "Scan Bill" se aaye hon to menu apne aap khul jaye
+        if (savedInstanceState == null && intent.getBooleanExtra("auto_scan", false)) {
+            showScanOptions()
+        }
+
         btnCancelBill.setOnClickListener { finish() }
 
         btnScanBill.setOnClickListener {
-            Toast.makeText(
-                this,
-                "Bill scanner ready—enter or verify bill details below",
-                Toast.LENGTH_SHORT
-            ).show()
+            AlertDialog.Builder(this)
+                .setTitle("Scan your bill")
+                .setItems(arrayOf("Take photo", "Choose from gallery")) { _, which ->
+                    if (which == 0) startCamera() else {
+                        pickPhoto.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
 
         btnSaveBill.setOnClickListener {
@@ -69,7 +132,6 @@ class AddBillActivity : AppCompatActivity() {
             val provider = etProvider.text?.toString()?.trim().orEmpty()
             val category = actvCategory.text?.toString()?.trim().orEmpty()
             val amountRaw = etAmount.text?.toString()?.trim().orEmpty()
-            val dueDate = etDueDate.text?.toString()?.trim().orEmpty()
             val repeatCycle = actvRepeatCycle.text?.toString()?.trim().orEmpty().ifEmpty { "Monthly" }
             val notes = etNotes.text?.toString()?.trim().orEmpty()
 
@@ -77,58 +139,139 @@ class AddBillActivity : AppCompatActivity() {
                 tilProvider.error = "Provider name is required"
                 return@setOnClickListener
             }
-            if (category.isEmpty() || category == "Select category") {
+            if (category.isEmpty()) {
                 tilCategory.error = "Please select a category"
                 return@setOnClickListener
             }
+
+            val amountValue = amountRaw.replace(",", "").toDoubleOrNull()
             if (amountRaw.isEmpty()) {
                 tilAmount.error = "Amount is required"
                 return@setOnClickListener
             }
-            if (dueDate.isEmpty()) {
-                tilDueDate.error = "Due date is required"
+            if (amountValue == null || amountValue <= 0.0) {
+                tilAmount.error = "Enter a valid amount"
                 return@setOnClickListener
             }
 
-            saveBillRecord(
-                provider = provider,
-                category = category,
-                amountFormatted = "Rs. $amountRaw",
-                dueDate = dueDate,
-                repeatCycle = repeatCycle,
-                notes = notes,
-                status = "Due Soon"
+            if (selectedDueIso.isEmpty()) {
+                tilDueDate.error = "Pick a due date"
+                return@setOnClickListener
+            }
+
+            // Stops a fast double tap from saving the same bill twice.
+            btnSaveBill.isEnabled = false
+
+            val dbHandler = DatabaseHandler(this)
+            val rowId = dbHandler.addBill(
+                BillModelClass(
+                    id = 0,
+                    provider = provider,
+                    category = category,
+                    amount = BillUtils.formatAmount(amountValue),
+                    dueDate = selectedDueIso,
+                    repeatCycle = repeatCycle,
+                    notes = notes,
+                    status = "Unpaid"
+                )
             )
 
-            Toast.makeText(this, "$provider bill saved", Toast.LENGTH_SHORT).show()
-            finish()
+            if (rowId > -1) {
+                Toast.makeText(this, "$provider bill saved", Toast.LENGTH_SHORT).show()
+                finish()
+            } else {
+                btnSaveBill.isEnabled = true
+                Toast.makeText(this, "Could not save bill", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
-    private fun saveBillRecord(
-        provider: String,
-        category: String,
-        amountFormatted: String,
-        dueDate: String,
-        repeatCycle: String,
-        notes: String,
-        status: String
-    ) {
-        val prefs = getSharedPreferences("BillBuddyBillsPrefs", Context.MODE_PRIVATE)
-        val existingJson = prefs.getString("bills_json", "[]") ?: "[]"
-        val array = JSONArray(existingJson)
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("due_iso", selectedDueIso)
+        outState.putString("photo_uri", photoUri?.toString())
+    }
 
-        val billObj = JSONObject().apply {
-            put("title", provider)
-            put("category", category)
-            put("amount", amountFormatted)
-            put("dueDate", dueDate)
-            put("repeatCycle", repeatCycle)
-            put("notes", notes)
-            put("status", status)
+    private fun startCamera() {
+        try {
+            val dir = File(cacheDir, "images").apply { mkdirs() }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", File(dir, "scan.jpg"))
+            photoUri = uri
+            takePhoto.launch(uri)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "No camera app found", Toast.LENGTH_SHORT).show()
+        } catch (e: IllegalArgumentException) {
+            Toast.makeText(this, "Camera setup is incomplete (check file_paths.xml)", Toast.LENGTH_LONG).show()
         }
-        array.put(billObj)
+    }
 
-        prefs.edit().putString("bills_json", array.toString()).apply()
+    private fun showScanOptions() {
+        AlertDialog.Builder(this)
+            .setTitle("Scan your bill")
+            .setItems(arrayOf("Take photo", "Choose from gallery")) { _, which ->
+                if (which == 0) startCamera() else {
+                    pickPhoto.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+
+
+    private fun runOcr(uri: Uri) {
+        val image = try {
+            InputImage.fromFilePath(this, uri)
+        } catch (e: IOException) {
+            Toast.makeText(this, "Couldn't open the image", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        Toast.makeText(this, "Reading bill...", Toast.LENGTH_SHORT).show()
+
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        recognizer.process(image)
+            .addOnSuccessListener { result -> fillFromScan(result.text) }
+            .addOnFailureListener {
+                Toast.makeText(this, "Couldn't read the bill. Enter details manually.", Toast.LENGTH_LONG).show()
+            }
+            .addOnCompleteListener { recognizer.close() }
+    }
+
+    // Best-effort guesses. Anything not found is left empty for the person to fill in.
+    private fun fillFromScan(text: String) {
+        var found = 0
+
+        BillUtils.findProvider(text)?.let { provider ->
+            findViewById<TextInputEditText>(R.id.etProviderName).setText(provider)
+            BillUtils.categoryFor(provider)?.let { category ->
+                findViewById<AutoCompleteTextView>(R.id.actvCategory).setText(category, false)
+            }
+            found++
+        }
+        BillUtils.findReference(text)?.let {
+            findViewById<TextInputEditText>(R.id.etNotes).setText("Ref: $it")
+            found++
+        }
+        BillUtils.findAmount(text)?.let {
+            val shown = if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
+            findViewById<TextInputEditText>(R.id.etAmount).setText(shown)
+            found++
+        }
+        BillUtils.findDueDateIso(text)?.let {
+            selectedDueIso = it
+            findViewById<TextInputEditText>(R.id.etDueDate).setText(BillUtils.displayDate(it))
+            findViewById<TextInputLayout>(R.id.tilDueDate).error = null
+            found++
+        }
+
+        val message = if (found == 0) {
+            "Nothing recognised. Please enter the details manually."
+        } else {
+            "Please check the scanned details before saving."
+        }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 }

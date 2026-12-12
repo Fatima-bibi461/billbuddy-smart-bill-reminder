@@ -4,22 +4,33 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.example.billbuddy.database.BillModelClass
+import com.example.billbuddy.database.BillUtils
+import com.example.billbuddy.database.DatabaseHandler
+import java.util.Calendar
 
 class DashboardActivity : AppCompatActivity() {
 
@@ -27,13 +38,236 @@ class DashboardActivity : AppCompatActivity() {
     private val notificationId = 1001
     private val notifPermissionCode = 201
 
+    private lateinit var db: DatabaseHandler
+    private lateinit var tvGreeting: TextView
+    private lateinit var tvAvatar: TextView
+
+    private lateinit var tvTotalPending: TextView
+    private lateinit var tvUnpaidCount: TextView
+    private lateinit var tvOverdueCount: TextView
+    private lateinit var tvOverdueNote: TextView
+    private lateinit var tvPaidAmount: TextView
+    private lateinit var tvPaidCount: TextView
+    private lateinit var layoutNextDue: View
+    private lateinit var tvNextDueBadge: TextView
+    private lateinit var tvNextDueTitle: TextView
+    private lateinit var tvNextDueDate: TextView
+    private lateinit var tvNextDueAmount: TextView
+    private lateinit var tvNextDueMeta: TextView
+    private lateinit var tvNoBills: TextView
+    private lateinit var layoutUpcomingPreview: LinearLayout
+    private lateinit var tvNoUpcoming: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Not logged in? Send the person to the login screen instead.
+        val loginPrefs = getSharedPreferences("BillBuddyLoginPrefs", Context.MODE_PRIVATE)
+        if (loginPrefs.getString("session_email", null).isNullOrEmpty()) {
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+            return
+        }
+
         setContentView(R.layout.activity_dashboard)
+
+        db = DatabaseHandler(this)
+        tvGreeting = findViewById(R.id.tvGreeting)
+        tvAvatar = findViewById(R.id.tvAvatar)
+
+        tvTotalPending = findViewById(R.id.tvTotalPending)
+        tvUnpaidCount = findViewById(R.id.tvUnpaidCount)
+        tvOverdueCount = findViewById(R.id.tvOverdueCount)
+        tvOverdueNote = findViewById(R.id.tvOverdueNote)
+        tvPaidAmount = findViewById(R.id.tvPaidAmount)
+        tvPaidCount = findViewById(R.id.tvPaidCount)
+        layoutNextDue = findViewById(R.id.layoutNextDue)
+        tvNextDueBadge = findViewById(R.id.tvNextDueBadge)
+        tvNextDueTitle = findViewById(R.id.tvNextDueTitle)
+        tvNextDueDate = findViewById(R.id.tvNextDueDate)
+        tvNextDueAmount = findViewById(R.id.tvNextDueAmount)
+        tvNextDueMeta = findViewById(R.id.tvNextDueMeta)
+        tvNoBills = findViewById(R.id.tvNoBills)
+        layoutUpcomingPreview = findViewById(R.id.layoutUpcomingPreview)
+        tvNoUpcoming = findViewById(R.id.tvNoUpcoming)
 
         createDueBillNotificationChannel()
         setupClicks()
+        setupAvatarMenu()
         highlightBottomNav(isDashboard = true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!::tvGreeting.isInitialized) return
+        showUserInfo()
+        refreshDashboard()
+    }
+
+    private fun showUserInfo() {
+        val prefs = getSharedPreferences("BillBuddyLoginPrefs", Context.MODE_PRIVATE)
+        val fullName = prefs.getString("user_name", "").orEmpty().trim()
+        val firstName = fullName.split(" ").firstOrNull().orEmpty().ifEmpty { "there" }
+
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val part = when {
+            hour < 12 -> "Good Morning"
+            hour < 17 -> "Good Afternoon"
+            else -> "Good Evening"
+        }
+
+        tvGreeting.text = "$part, $firstName"
+        tvAvatar.text = fullName.take(1).uppercase().ifEmpty { "U" }
+    }
+
+    // Rebuilds every number and card from the logged-in account's bills.
+    private fun refreshDashboard() {
+        val bills = BillUtils.dueSorted(db.viewBills())
+        val unpaid = bills.filter { it.status != "Paid" }
+        val overdueCount = unpaid.count { BillUtils.statusFor(it) == "Overdue" }
+
+        tvTotalPending.text =
+            BillUtils.formatAmount(unpaid.sumOf { BillUtils.parseAmount(it.amount) })
+        tvUnpaidCount.text = when (unpaid.size) {
+            0 -> "No unpaid bills"
+            1 -> "1 unpaid bill"
+            else -> "${unpaid.size} unpaid bills"
+        }
+
+        tvOverdueCount.text = if (overdueCount == 1) "1 Bill" else "$overdueCount Bills"
+        tvOverdueNote.text = if (overdueCount == 0) "All clear" else "Action needed"
+
+        // paid_date is saved as yyyy-MM-dd, so the first 7 characters are the year and month.
+        val thisMonth = BillUtils.todayIso().substring(0, 7)
+        val paidNow = bills.filter { it.status == "Paid" && it.paidDate.startsWith(thisMonth) }
+        tvPaidAmount.text =
+            BillUtils.formatAmount(paidNow.sumOf { BillUtils.parseAmount(it.amount) })
+        tvPaidCount.text =
+            if (paidNow.size == 1) "1 bill settled" else "${paidNow.size} bills settled"
+
+        val next = unpaid.firstOrNull()
+        if (next == null) {
+            layoutNextDue.visibility = View.GONE
+            tvNoBills.visibility = View.VISIBLE
+            tvNoBills.text = if (bills.isEmpty()) {
+                "No bills yet. Tap + to add your first bill."
+            } else {
+                "You're all caught up. No pending bills."
+            }
+        } else {
+            layoutNextDue.visibility = View.VISIBLE
+            tvNoBills.visibility = View.GONE
+            tvNextDueTitle.text = next.provider
+            tvNextDueDate.text = "Due ${BillUtils.displayDate(next.dueDate)}"
+            tvNextDueAmount.text = next.amount
+            tvNextDueMeta.text = "${next.category} · ${next.repeatCycle}"
+            tvNextDueBadge.text = BillUtils.dueLabel(next.dueDate)
+            styleStatus(tvNextDueBadge, BillUtils.statusFor(next))
+        }
+
+        renderUpcomingPreview(unpaid.drop(1).take(3))
+    }
+
+    private fun renderUpcomingPreview(bills: List<BillModelClass>) {
+        layoutUpcomingPreview.removeAllViews()
+        if (bills.isEmpty()) {
+            tvNoUpcoming.visibility = View.VISIBLE
+            return
+        }
+        tvNoUpcoming.visibility = View.GONE
+
+        val inflater = LayoutInflater.from(this)
+        val gap = (8 * resources.displayMetrics.density).toInt()
+
+        bills.forEach { bill ->
+            val row = inflater.inflate(R.layout.activity_item_bill_row, layoutUpcomingPreview, false)
+
+            row.findViewById<TextView>(R.id.tvBillTitle).text = bill.provider
+            row.findViewById<TextView>(R.id.tvBillSubtitle).text =
+                "${bill.category} · ${BillUtils.displayDate(bill.dueDate)}"
+            row.findViewById<TextView>(R.id.tvBillAmount).text = bill.amount
+
+            val tvStatus = row.findViewById<TextView>(R.id.tvBillStatus)
+            val status = BillUtils.statusFor(bill)
+            tvStatus.text = status
+            styleStatus(tvStatus, status)
+
+            // The three-dot menu belongs on the full list, not on this preview.
+            row.findViewById<ImageButton>(R.id.btnMoreActions).visibility = View.GONE
+
+            row.setOnClickListener {
+                startActivity(
+                    Intent(this, BillDetailsActivity::class.java).putExtra("bill_id", bill.id)
+                )
+            }
+
+            row.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = gap }
+
+            layoutUpcomingPreview.addView(row)
+        }
+    }
+
+    private fun styleStatus(tv: TextView, status: String) {
+        when (status) {
+            "Overdue" -> {
+                tv.setBackgroundResource(R.drawable.bg_pill_red)
+                tv.setTextColor(getColor(R.color.status_red_text))
+            }
+            "Due Soon" -> {
+                tv.setBackgroundResource(R.drawable.bg_pill_amber)
+                tv.setTextColor(getColor(R.color.status_amber_text))
+            }
+            "Paid" -> {
+                tv.setBackgroundResource(R.drawable.bg_pill_green)
+                tv.setTextColor(getColor(R.color.status_green_text))
+            }
+            else -> {
+                tv.setBackgroundResource(R.drawable.bg_rounded_soft_blue)
+                tv.setTextColor(getColor(R.color.navy_primary))
+            }
+        }
+    }
+
+    private fun setupAvatarMenu() {
+        tvAvatar.setOnClickListener { anchor ->
+            val popup = PopupMenu(this, anchor)
+            popup.menu.add(0, 1, 0, "Profile & Settings")
+            popup.menu.add(0, 2, 1, "Log out")
+            popup.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> startActivity(Intent(this, ProfileSettingsActivity::class.java))
+                    2 -> confirmLogout()
+                }
+                true
+            }
+            popup.show()
+        }
+    }
+
+    private fun confirmLogout() {
+        AlertDialog.Builder(this)
+            .setTitle("Log out?")
+            .setMessage("You will need to sign in again.")
+            .setPositiveButton("Log out") { _, _ ->
+                getSharedPreferences("BillBuddyLoginPrefs", Context.MODE_PRIVATE)
+                    .edit().clear().apply()
+                Toast.makeText(this, "Logged out", Toast.LENGTH_SHORT).show()
+                val intent = Intent(this, LoginActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                }
+                startActivity(intent)
+                finish()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // The unpaid bill with the nearest due date, or null if there is none.
+    private fun nextUnpaidBill(): BillModelClass? {
+        return BillUtils.dueSorted(db.viewBills()).firstOrNull { it.status != "Paid" }
     }
 
     private fun createDueBillNotificationChannel() {
@@ -63,6 +297,12 @@ class DashboardActivity : AppCompatActivity() {
             return
         }
 
+        val bill = nextUnpaidBill()
+        if (bill == null) {
+            Toast.makeText(this, "No pending bills to remind you about", Toast.LENGTH_SHORT).show()
+            return
+        }
+
         val tapIntent = Intent(this, UpcomingBillsActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -75,14 +315,29 @@ class DashboardActivity : AppCompatActivity() {
 
         val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("Next Due Bill: IESCO Electricity")
-            .setContentText("Rs. 4,500 due Nov 22, 2026 (Due in 3 days)")
+            .setContentTitle("Next Due Bill: ${bill.provider}")
+            .setContentText(
+                "${bill.amount} · ${BillUtils.dueLabel(bill.dueDate)} (${BillUtils.displayDate(bill.dueDate)})"
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
 
         NotificationManagerCompat.from(this).notify(notificationId, builder.build())
         Toast.makeText(this, "Due-bill reminder notification sent", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == notifPermissionCode &&
+            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        ) {
+            triggerDueBillReminderNotification()
+        }
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -97,6 +352,7 @@ class DashboardActivity : AppCompatActivity() {
                 true
             }
             R.id.action_refresh -> {
+                refreshDashboard()
                 Toast.makeText(this, "Dashboard refreshed", Toast.LENGTH_SHORT).show()
                 true
             }
@@ -105,7 +361,7 @@ class DashboardActivity : AppCompatActivity() {
                 true
             }
             R.id.action_about -> {
-                Toast.makeText(this, "Bill Overview · Lecture 11 & 12 Demo", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "BillBuddy v1.0 · Smart Utility Tracker", Toast.LENGTH_SHORT).show()
                 true
             }
             else -> super.onOptionsItemSelected(item)
@@ -134,18 +390,17 @@ class DashboardActivity : AppCompatActivity() {
         findViewById<View>(R.id.fabAddBill).setOnClickListener(openAddBill)
 
         findViewById<View>(R.id.qaScanBill).setOnClickListener {
-            Toast.makeText(this, "Scan Bill clicked", Toast.LENGTH_SHORT).show()
+            startActivity(Intent(this, AddBillActivity::class.java).putExtra("auto_scan", true))
         }
         findViewById<View>(R.id.tvViewDetails).setOnClickListener {
-            val detailIntent = Intent(this, BillDetailsActivity::class.java).apply {
-                putExtra("bill_title", "IESCO Electricity")
-                putExtra("bill_category", "Electricity")
-                putExtra("bill_amount", "Rs. 4,500")
-                putExtra("bill_due_date", "Due Nov 22, 2026")
-                putExtra("bill_repeat_cycle", "Monthly")
-                putExtra("bill_notes", "Auto-reminder enabled 3 days before due date")
+            val bill = nextUnpaidBill()
+            if (bill == null) {
+                Toast.makeText(this, "No pending bills yet. Add one first.", Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(
+                    Intent(this, BillDetailsActivity::class.java).putExtra("bill_id", bill.id)
+                )
             }
-            startActivity(detailIntent)
         }
 
         findViewById<View>(R.id.navDashboard).setOnClickListener {
